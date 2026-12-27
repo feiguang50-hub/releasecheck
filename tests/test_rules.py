@@ -89,10 +89,55 @@ class Rules(unittest.TestCase):
             with self.assertRaises(InputError):
                 workflow(document)
 
-    def test_bad_defaults_need_review(self):
-        for field in ["{type: choice, options: [a,b], default: c}", "{type: boolean, default: no}"]:
-            schema = workflow("on:\n  workflow_dispatch:\n    inputs:\n      mode: " + field)
-            self.assertEqual(check(schema, {})["status"], "review")
+    def test_bad_boolean_default_needs_review(self):
+        schema = workflow(
+            "on:\n  workflow_dispatch:\n    inputs:\n      mode: {type: boolean, default: no}"
+        )
+        self.assertEqual(check(schema, {})["status"], "review")
+
+    def test_choice_declaration_must_be_valid_even_with_a_saved_value(self):
+        prefix = "on:\n  workflow_dispatch:\n    inputs:\n      mode:\n"
+        schema = workflow(
+            prefix + "        type: choice\n        options: [a,b]\n        default: c"
+        )
+        for saved in ({}, {"mode": "a"}):
+            report = check(schema, saved)
+            self.assertEqual(report["status"], "incompatible")
+            finding = report["findings"][0]
+            self.assertEqual(finding["code"], "invalid_choice_default")
+            self.assertEqual(finding["lines"], {"workflow": 7})
+        with self.assertRaisesRegex(InputError, "Line 6"):
+            workflow(prefix + "        type: environment\n        options: [a,b]")
+
+    def test_review_first_choice_only_when_implicit(self):
+        prefix = "on:\n  workflow_dispatch:\n    inputs:\n      mode:\n        type: choice\n        options: "
+        old, new = workflow(prefix + "[a,b,c]"), workflow(prefix + "[b,a,c]")
+        report = check(new, {}, old)
+        self.assertEqual(report["status"], "review")
+        self.assertEqual(report["findings"][0]["code"], "first_choice_changed")
+        self.assertEqual(report["findings"][0]["lines"], {"workflow": 6, "baseline": 6})
+        self.assertEqual(check(new, {"mode": "a"}, old)["status"], "compatible")
+        self.assertEqual(check(workflow(prefix + "[a,c,b]"), {}, old)["status"], "compatible")
+        for spec in (old, new):
+            spec["mode"]["default"] = "c"
+        self.assertEqual(check(new, {}, old)["status"], "compatible")
+
+    def test_newly_required_existing_input(self):
+        prefix = "on:\n  workflow_dispatch:\n    inputs:\n      tag:\n        default: latest\n"
+        old = workflow(prefix)
+        new = workflow(prefix + "        required: true")
+        report = check(new, {}, old)
+        self.assertEqual(report["status"], "review")
+        self.assertEqual(report["findings"][0]["code"], "became_required")
+        self.assertEqual(report["findings"][0]["lines"], {"workflow": 6, "baseline": 4})
+        self.assertEqual(check(new, {"tag": "stable"}, old)["status"], "compatible")
+
+    def test_json_positions_follow_keys_not_text_inside_nested_values(self):
+        source = '{\n  "a": {"b":\n    "\\"b\\": string"\n  },\n  "\\u0062": 2,\n  "c": false\n}'
+        for newline in ("\n", "\r\n", "\r"):
+            data = preset(source.replace("\n", newline))
+            self.assertEqual(data.lines, {"a": 2, "b": 5, "c": 6})
+            self.assertEqual(set(data), {"a", "b", "c"})
 
     def test_json_rejects_duplicate_names_and_nonfinite_numbers(self):
         for raw in ['{"n": 1, "n": 2}', '{"n": NaN}', '{"n": Infinity}']:

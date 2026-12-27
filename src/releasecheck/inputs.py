@@ -3,6 +3,7 @@
 import json
 import math
 import re
+import sys
 from decimal import Decimal
 from pathlib import Path
 
@@ -11,6 +12,14 @@ import yaml
 
 class InputError(ValueError):
     """Safe to display. Do not put user data in error messages."""
+
+
+class _Located(dict):
+    """Keep one-based key positions out of the user's data and payload size."""
+
+    def __init__(self, values, lines):
+        super().__init__(values)
+        self.lines = lines
 
 
 def _unique(pairs):
@@ -25,9 +34,11 @@ def _unique(pairs):
 class _Loader(yaml.BaseLoader):
     # BaseLoader preserves the GitHub key 'on' and strings like 'yes'.
     def construct_mapping(self, node, deep=False):
-        return _unique(
+        values = _unique(
             (self.construct_object(k, deep), self.construct_object(v, deep)) for k, v in node.value
         )
+        lines = {key: k.start_mark.line + 1 for key, (k, _) in zip(values, node.value)}
+        return _Located(values, lines)
 
 
 class RunrCoerced(str):
@@ -90,15 +101,16 @@ _RunrLoader.add_implicit_resolver(
 
 def read(path):
     try:
-        with Path(path).open("rb") as stream:
-            data = stream.read(2_097_153)
+        if path == "-":
+            data = sys.stdin.buffer.read(2_097_153)
+        else:
+            with Path(path).open("rb") as stream:
+                data = stream.read(2_097_153)
         if len(data) > 2_097_152:
-            raise InputError("Each input file must be at most 2 MiB.")
+            raise InputError("Each input must be at most 2 MiB.")
         return data.decode("utf-8-sig")
     except (OSError, UnicodeError):
-        raise InputError(
-            "Cannot read a local file as UTF-8. Check its path and encoding."
-        ) from None
+        raise InputError("Cannot read UTF-8 input. Check the path and encoding.") from None
 
 
 def _object(value):
@@ -119,7 +131,13 @@ def _load(text, loader=_Loader):
         return _mapping(yaml.load(text, Loader=loader))
     except InputError:
         raise
-    except (yaml.YAMLError, RecursionError, ValueError):
+    except yaml.YAMLError as exc:
+        mark = getattr(exc, "problem_mark", None)
+        where = f" on line {mark.line + 1}" if mark else ""
+        raise InputError(
+            f"Malformed YAML{where}. Check indentation and document boundaries."
+        ) from None
+    except (RecursionError, ValueError):
         raise InputError("Malformed YAML. Check indentation and document boundaries.") from None
 
 
@@ -127,13 +145,42 @@ def _invalid_constant(_):
     raise InputError("Invalid JSON number.")
 
 
+def _json_lines(text, keys):
+    # Walk only validated top-level pairs. Skip values with the JSON decoder so
+    # quoted keys, nested objects and escaped delimiters cannot move the cursor.
+    if not keys:
+        return {}
+    if "\r" in text:
+        text = text.replace("\r\n", "\n").replace("\r", "\n")
+    if "\n" not in text:
+        return dict.fromkeys(keys, 1)
+    decoder = json.JSONDecoder()
+    positions = {}
+    cursor = 0
+    line = 1
+    for key in keys:
+        start = text.index('"', cursor)
+        line += text.count("\n", cursor, start)
+        positions[key] = line
+        _, end = decoder.raw_decode(text, start)
+        offset = text.index(":", end) + 1
+        while text[offset] in " \t\r\n":
+            offset += 1
+        _, cursor = decoder.raw_decode(text, offset)
+        line += text.count("\n", start, cursor)
+    return positions
+
+
 def preset(text):
     try:
-        return _object(
+        values = _object(
             json.loads(text, object_pairs_hook=_unique, parse_constant=_invalid_constant)
         )
+        return _Located(values, _json_lines(text, values))
     except InputError:
         raise
+    except json.JSONDecodeError as exc:
+        raise InputError(f"Invalid JSON on line {exc.lineno}, column {exc.colno}.") from None
     except (ValueError, RecursionError):
         raise InputError("Invalid JSON. Expected an object with input names and values.") from None
 
@@ -159,7 +206,7 @@ def workflow(text):
     if dispatch == "":
         return {}
     raw = _mapping(dispatch).get("inputs", {})
-    result = {}
+    result = _Located({}, getattr(raw, "lines", {}))
     for name, spec in _mapping(raw).items():
         rule = _mapping(spec)
         kind = rule.get("type", "string")
@@ -173,12 +220,18 @@ def workflow(text):
             raise InputError("Expected a scalar default.")
         if not isinstance(options, list) or not all(isinstance(v, str) for v in options):
             raise InputError("Expected a list of scalar options.")
+        if "options" in rule and kind != "choice":
+            line = rule.lines["options"]
+            raise InputError(f"Line {line}: only choice inputs accept options.")
         if kind == "choice" and not options:
             raise InputError("A choice field requires at least one option.")
-        result[name] = {
-            "type": kind,
-            "required": required.lower() == "true",
-            "default": rule.get("default"),
-            "options": options,
-        }
+        result[name] = _Located(
+            {
+                "type": kind,
+                "required": required.lower() == "true",
+                "default": rule.get("default"),
+                "options": options,
+            },
+            rule.lines,
+        )
     return result

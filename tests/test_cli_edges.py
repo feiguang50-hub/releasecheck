@@ -80,6 +80,112 @@ class ReleaseCheckCliEdges(unittest.TestCase):
         self.assertIn(b"\nCOMPATIBLE", result.stdout)
         self.assertIn(b"--inputs", result.stdout)
 
+    def test_stdin_and_locations_do_not_expose_values_or_directories(self):
+        raw = json.dumps({**VALID, "channel": PRIVATE}, indent=2).encode()
+        cmd = [sys.executable, "-m", "releasecheck", "check", self.current, "--inputs", "-"]
+        for as_json in (True, False):
+            result = subprocess.run(
+                cmd + (["--json"] if as_json else []), input=raw, capture_output=True, timeout=20
+            )
+            self.assertEqual(result.returncode, 1)
+            for stream in (result.stdout, result.stderr):
+                self.assertNotIn(PRIVATE.encode(), stream)
+                self.assertNotIn(self.folder.name.encode(), stream)
+            if as_json:
+                finding = json.loads(result.stdout)["findings"][0]
+                self.assertEqual(finding["lines"], {"preset": 5, "workflow": 4})
+            else:
+                self.assertIn(b"stdin:5: error[invalid_value]", result.stdout)
+                self.assertIn(b"publish.yml:4", result.stdout)
+
+    def test_stdin_limits_and_parse_errors_are_safe(self):
+        cmd = [
+            sys.executable,
+            "-m",
+            "releasecheck",
+            "check",
+            self.current,
+            "--inputs",
+            "-",
+            "--json",
+        ]
+        for raw in (b'{"x": "' + PRIVATE.encode() + b'",\n}', b"\xff", b" " * (2_097_152 + 1)):
+            result = subprocess.run(cmd, input=raw, capture_output=True, timeout=20)
+            self.assertEqual(result.returncode, 2)
+            report = json.loads(result.stdout)
+            self.assertEqual((report["status"], report["source"]), ("invalid", "preset"))
+            self.assertNotIn(PRIVATE.encode(), result.stdout + result.stderr)
+
+    def test_git_baseline_on_stdin_and_ambiguous_sources(self):
+        self.write("publish.yml", workflow({"stage": {"type": "choice", "options": ["b", "a"]}}))
+        old = workflow({"stage": {"type": "choice", "options": ["a", "b"]}}).encode()
+        cmd = [
+            sys.executable,
+            "-m",
+            "releasecheck",
+            "check",
+            self.current,
+            "--baseline",
+            "-",
+            "--strict",
+        ]
+        result = subprocess.run(cmd + self.inputs({}), input=old, capture_output=True, timeout=20)
+        self.assertEqual(result.returncode, 3)
+        self.assertIn(b"publish.yml:4: review[first_choice_changed]", result.stdout)
+        self.assertIn(b"stdin:4", result.stdout)
+        conflict = subprocess.run(
+            cmd + ["--inputs", "-"], input=old, capture_output=True, timeout=20
+        )
+        self.assertEqual(conflict.returncode, 2)
+        self.assertIn(b"Only one file", conflict.stderr)
+
+    def test_runr_selected_replay_line_numbers(self):
+        self.write("publish.yml", workflow({"stage": {"type": "choice", "options": ["001"]}}))
+        cfg = self.write(
+            "config.yml",
+            "replays:\n  - nickname: other\n    inputs: {stage: '001'}\n"
+            "  - nickname: test\n    inputs:\n      stage: 001\n",
+        )
+        cmd = [
+            sys.executable,
+            "-m",
+            "releasecheck",
+            "check",
+            self.current,
+            "--runr",
+            cfg,
+            "--replay",
+            "test",
+            "--json",
+        ]
+        result = subprocess.run(cmd, capture_output=True, timeout=20)
+        self.assertEqual(result.returncode, 1)
+        finding = json.loads(result.stdout)["findings"][0]
+        self.assertEqual(finding["lines"], {"preset": 6, "workflow": 4})
+
+    def test_documented_example_matches_real_cli(self):
+        root = Path(__file__).resolve().parents[1]
+        result = subprocess.run(
+            [
+                sys.executable,
+                "-m",
+                "releasecheck",
+                "check",
+                "examples/demo.yml",
+                "--inputs",
+                "examples/saved.json",
+                "--baseline",
+                "examples/previous.yml",
+            ],
+            cwd=root,
+            capture_output=True,
+            timeout=20,
+        )
+        self.assertEqual(result.returncode, 1, result.stderr)
+        output = result.stdout.decode("utf-8").replace("\r\n", "\n").strip()
+        for file in ("README.md", "README.zh-CN.md"):
+            self.assertIn("```text\n" + output + "\n```", (root / file).read_text(encoding="utf-8"))
+
     def test_runr_leading_zeros_change_choice(self):
         self.write("publish.yml", workflow({"stage": {"type": "choice", "options": ["001"]}}))
         for raw, rc, status in (("001", 1, "incompatible"), ("'001'", 0, "compatible")):

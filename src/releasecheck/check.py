@@ -22,11 +22,26 @@ def valid(kind, value, options):
     return isinstance(value, str)
 
 
+def _location(mapping, key, attribute=None):
+    if not mapping or key not in mapping:
+        return None
+    declaration = getattr(mapping, "lines", {}).get(key)
+    return getattr(mapping[key], "lines", {}).get(attribute, declaration)
+
+
 def check(current, saved, before=None):
     findings = []
 
-    def note(level, code, key, message):
-        findings.append({"level": level, "code": code, "field": key, "message": message})
+    def note(level, code, key, message, *, attribute=None):
+        item = {"level": level, "code": code, "field": key, "message": message}
+        positions = {
+            "preset": _location(saved, key),
+            "workflow": _location(current, key, attribute),
+            "baseline": _location(before, key, attribute),
+        }
+        if any(positions.values()):
+            item["lines"] = {doc: n for doc, n in positions.items() if n is not None}
+        findings.append(item)
 
     if max(len(current), len(saved)) > MAX_INPUTS:
         note(
@@ -56,7 +71,7 @@ def check(current, saved, before=None):
                 "error",
                 "removed",
                 key,
-                "Saved field was removed. Confirm its replacement before retrying.",
+                "Saved field was removed. Check its replacement before retrying.",
             )
         else:
             note(
@@ -78,6 +93,19 @@ def check(current, saved, before=None):
     for key, rule in current.items():
         old = before.get(key) if before is not None else None
         kind = rule["type"]
+        if (
+            kind == "choice"
+            and rule["default"] is not None
+            and rule["default"] not in rule["options"]
+        ):
+            note(
+                "error",
+                "invalid_choice_default",
+                key,
+                "The workflow default is missing from the choice list. Fix the declaration.",
+                attribute="default",
+            )
+            continue
         if key in saved:
             value = saved[key]
             if rule["required"] and value == "":
@@ -90,7 +118,13 @@ def check(current, saved, before=None):
                 )
                 if isinstance(value, RunrCoerced):
                     message += " Runr converts this YAML value. Quote it to retain its text."
-                note("error", "invalid_value", key, message)
+                note(
+                    "error",
+                    "invalid_value",
+                    key,
+                    message,
+                    attribute="options" if kind == "choice" else "type",
+                )
             elif isinstance(value, RunrCoerced):
                 note(
                     "review",
@@ -104,16 +138,24 @@ def check(current, saved, before=None):
                     "type_changed",
                     key,
                     "Type changed. Check the meaning of this saved value.",
+                    attribute="type",
                 )
             continue
         if rule["required"] and rule["default"] in (None, ""):
-            note("error", "missing", key, "Required input has no usable default. Supply a value.")
+            note(
+                "error",
+                "missing",
+                key,
+                "Required input has no usable default. Supply a value.",
+                attribute="required",
+            )
         elif rule["default"] is not None and not valid(kind, rule["default"], rule["options"]):
             note(
                 "review",
                 "invalid_default",
                 key,
-                "The declared default does not match its input type or options. Verify the workflow.",
+                "The declared default does not match the input type. Verify the workflow.",
+                attribute="default",
             )
         elif old:
             if old["default"] != rule["default"]:
@@ -122,16 +164,44 @@ def check(current, saved, before=None):
                     "default_changed",
                     key,
                     "Omitted input now has a different default. Confirm or set explicitly.",
+                    attribute="default",
+                )
+            elif (
+                kind == old["type"] == "choice"
+                and rule["default"] is None
+                and rule["options"][0] != old["options"][0]
+            ):
+                note(
+                    "review",
+                    "first_choice_changed",
+                    key,
+                    "The first option changed and there is no declared default. Choose explicitly.",
+                    attribute="options",
+                )
+            if rule["required"] and not old["required"]:
+                note(
+                    "review",
+                    "became_required",
+                    key,
+                    "This omitted field is now required. Confirm the default or supply a value.",
+                    attribute="required",
                 )
             if old["type"] != kind:
-                note("review", "type_changed", key, "Type changed. Confirm the implicit behavior.")
+                note(
+                    "review",
+                    "type_changed",
+                    key,
+                    "Type changed. Confirm the implicit behavior.",
+                    attribute="type",
+                )
         elif before is not None:
             if rule["required"]:
                 note(
                     "review",
                     "added_required",
                     key,
-                    "New required field has a default. Confirm the intended setting.",
+                    "New required field. Check the default or set it explicitly.",
+                    attribute="default",
                 )
             else:
                 note(

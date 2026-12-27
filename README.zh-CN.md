@@ -1,103 +1,81 @@
 # ReleaseCheck
 
-[English](README.md) · [下载 v0.1.1](https://github.com/feiguang50-hub/releasecheck/releases/tag/v0.1.1) · [自动测试](https://github.com/feiguang50-hub/releasecheck/actions/workflows/tests.yml) · [参与开发](CONTRIBUTING.md)
+以前发布前试跑一次，用的是 `{"tag":"dry-run"}`。新版工作流删掉了 `tag`。直接把旧参数删了，格式能通过检查，但[新的试运行开关默认关闭](examples/demo.yml#L9)。
 
-准备运行 GitHub Actions 时，先检查以前保存的参数还能不能用。ReleaseCheck 只读本地文件，检查时不联网、不上传数据，也不会触发工作流。
+```text
+INCOMPATIBLE    1 supplied, 1 declared
+saved.json:1: error[removed] "tag"
+  Saved field was removed. Check its replacement before retrying.
+  See previous.yml:5
+demo.yml:9: review[added_required] "dry-run"
+  New required field. Check the default or set it explicitly.
+```
 
-例如，旧版发布流程用 `{"tag": "dry-run"}` 表示试运行。新版删掉了 `tag`，改用必填的布尔开关 `dry-run`，默认值是 `false`。这时旧配置已经失效。如果直接删掉 `tag`，原来要求试运行的设置也就丢了。
+ReleaseCheck 会对照本地 GitHub Actions 工作流的 `workflow_dispatch` 声明，检查保存的 JSON 参数或 Runr 预设。它不会触发工作流。在[这个例子](examples/)里，要保留试运行的意图，需要明确写成 [`{"dry-run":true}`](examples/reviewed.json)。
 
-ReleaseCheck 会把**你实际保存的参数**与当前工作流声明的 `workflow_dispatch` 输入逐项核对。提供旧版工作流后，还能查看参数定义发生了哪些变化。
+[English](README.md) · [下载](https://github.com/feiguang50-hub/releasecheck/releases/tag/v0.2.0) · [测试记录](https://github.com/feiguang50-hub/releasecheck/actions/workflows/tests.yml) · [参与开发](CONTRIBUTING.md)
 
-**为什么要看保存的参数？** 假如新版把“试运行”从默认开启改为默认关闭，你原来明确勾选过，这一项就不受影响。如果你一直沿用默认值，工具会提醒你重新确认。
+## 先试一次
 
-| 变化 | 判断 |
-| --- | --- |
-| 已保存的字段或所选选项被删除 | 不兼容 |
-| 旧版字段被删除，但保存的配置未填写该字段 | 提供旧版时提示复核 |
-| 只新增了可选字段 | 仅提示 |
-
-[ROCm 的真实故障](https://github.com/ROCm/TheRock/issues/10608)展示了多传一个字段的影响。即使该字段的值为空，GitHub 也拒绝了那次请求。
-
-## 安装后直接试用
-
-用 [uv](https://docs.astral.sh/uv/) 安装 v0.1.1，在任意目录都能运行内置示例。安装需要联网，演示全程离线，不会写入文件。
+使用 [uv](https://docs.astral.sh/uv/) 和 Python 3.10 或更高版本安装。内置示例在任意目录下都能离线运行。
 
 ```sh
-uv tool install git+https://github.com/feiguang50-hub/releasecheck.git@v0.1.1
+uv tool install https://github.com/feiguang50-hub/releasecheck/releases/download/v0.2.0/releasecheck-0.2.0-py3-none-any.whl
 releasecheck demo
 ```
 
-先看到旧配置的 `INCOMPATIBLE`，再看到明确启用试运行后的 `COMPATIBLE`，整段演示退出码为 0。也可以直接[检查自己的配置](#检查自己的配置)。
-
-## 试用源码中的示例
-
-需要 Python 3.10 或更高版本。在仓库根目录使用 [pipx](https://pipx.pypa.io/) 安装。
-
-```sh
-pipx install .
-```
-
-也可以在虚拟环境里运行 `python -m pip install .`。安装后，试试仓库自带的示例。
+如果已经下载源码，也可以在虚拟环境里运行 `python -m pip install .`。下面第一条命令复现上面的提示，退出码为 1。第二条只对照新版工作流检查修改后的参数，退出码为 0。
 
 ```sh
 releasecheck check examples/demo.yml --inputs examples/saved.json --baseline examples/previous.yml
+releasecheck check examples/demo.yml --inputs examples/reviewed.json --strict
 ```
 
-示例特意使用了一份过期配置，**预期退出码为 1**。先查看新旧工作流，确认新版确实用 `true` 表示试运行后，可以使用自带的 `examples/reviewed.json`。
+## 在发布前检查
 
-```json
-{"dry-run": true}
-```
-
-用新版工作流重新检查修改后的参数。
+使用准备运行的分支或标签对应的工作流文件。JSON 对象里只放输入字段和参数值。[ROCm 的一次发布故障](https://github.com/ROCm/TheRock/issues/10608)就出在多传了字段，即使值为空也会被拒绝。
 
 ```sh
-releasecheck check examples/demo.yml --inputs examples/reviewed.json
+releasecheck check .github/workflows/release.yml --inputs preview.json
 ```
 
-## 检查自己的配置
-
-请使用准备运行的分支或标签所对应的工作流文件。`--inputs` 接收一个 JSON 对象，键为输入参数名。仓库名和工作流运行分支等外层信息无需放入这个对象。
+正在改工作流时，可以把 Git 里上次提交的版本直接传进来，对照当前工作区里的文件，无需另存旧版本。
 
 ```sh
-releasecheck check workflow.yml --inputs inputs.json
-releasecheck check workflow.yml --inputs inputs.json --baseline old.yml --json
+git show HEAD:.github/workflows/release.yml | releasecheck check .github/workflows/release.yml --baseline - --inputs preview.json --strict
 ```
 
-如果你用 Runr 保存了运行配置，可以用 `--runr` 和 `--replay` 替代 `--inputs`，把 `NAME` 换成配置名称。
+每次可以用 `-` 从标准输入读取一个文件。如果参数由其他工具生成，用 `--inputs -` 即可。加 `--json` 后，字段诊断中的 `lines` 会标出能定位到的行号，分别对应 `preset`（预设）、`workflow`（当前工作流）和 `baseline`（旧版），从 1 开始计数。文本诊断会显示文件名和字段名。两种输出都省略参数值。
 
-```sh
-releasecheck check workflow.yml --runr config.yml --replay NAME
-```
+| 提供旧版作对照时 | 预设里没有这个字段 | 预设明确设置了值 |
+| --- | --- | --- |
+| 有效的默认值变了 | 提醒复核 | 原值仍有效就通过 |
+| 两版都没写默认值，下拉列表的第一项变了 | 提醒明确选择 | 选项还在就通过 |
+| 从可选变成必填，默认值仍有效 | 提醒复核 | 按新版声明检查 |
+| 字段被删除 | 确认原来的行为是否还需要 | 不兼容 |
 
-Runr YAML 中的编号建议加引号。例如，写成 `stage: 001` 时，Runr 实际传给命令的值是 `1`。写成 `stage: "001"` 才能保留前导零。ReleaseCheck 按转换后的文本检查。如果转换后的值仍符合参数要求，工具也会提醒你复核。
+对下拉列表的提示只说明首项变化，具体客户端会发送什么值仍需自行确认。
 
-加上 `--json` 可输出方便脚本读取的结果。如果希望脚本在出现待复核项时也停下来，请加上 `--strict` 并检查退出码。
-
-## 退出码
-
-| 退出码 | 含义 |
-| --- | --- |
-| `0` | 没有阻断性问题。未启用 `--strict` 时，仍可能有待复核项。 |
-| `1` | 保存的参数与工作流不兼容。 |
-| `2` | 输入无效或命令用法有误。 |
-| `3` | 没有阻断性问题，但需要人工复核。仅在启用 `--strict` 时返回。 |
-
-## 检查通过意味着什么
-
-工具会检查 [GitHub 的 workflow_dispatch 限制](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#onworkflow_dispatchinputs)，最多 25 个输入参数，参数内容合计最多 65,535 个字符。长度按已保存参数的紧凑 JSON 估算，包含字段名和标点。不同客户端的序列化方式可能影响临界值。必填字段的默认值为空时，仍需提供非空值。
-
-ReleaseCheck 只能检查本地文件声明的参数。它无法核实 GitHub 上的环境是否存在、求值 Actions 表达式，也无法判断任务或发布脚本最终会执行哪些操作。检查通过并不保证一定是试运行，也不保证部署成功。
-
-请妥善保管真实配置。反馈问题时，建议只提供能复现问题的最小工作流和示例参数，并替换敏感值。
-
-## 试一下两套保存的设置
-
-以下命令读取同一个 Runr 文件。第一套设置包含已删除的参数，第二套已更新。
+## 检查 Runr 的预设
 
 ```sh
 releasecheck check examples/demo.yml --runr examples/runr.yml --replay old-preview
 releasecheck check examples/demo.yml --runr examples/runr.yml --replay preview
 ```
 
-工具只检查指定预设里的输入参数，不校对仓库、分支或文件身份。诊断会显示字段名，省略输入值。文件需为 UTF-8，每份不超过 2 MiB。JSON 使用一层键值对，布尔值使用小写，YAML 输入定义中的合并键应先展开。
+只检查指定预设中的参数，请确认仓库、分支和工作流是否选对。编号建议加引号，例如 `stage: "001"`。Runr 会把不带引号的 `001` 转成 `1`。ReleaseCheck 按转换后的文本检查，即使仍符合声明也会提示复核。
+
+## 退出码
+
+| 退出码 | 含义 |
+| --- | --- |
+| `0` | 没有阻断性问题。未启用 `--strict` 时，仍可能有待复核项。 |
+| `1` | 参数不兼容，或选项的默认值无效。 |
+| `2` | 无法读取文件、语法或用法错误，或输入声明无效。 |
+| `3` | 没有阻断性问题，但需要人工复核。仅在启用 `--strict` 时返回。 |
+
+## 边界
+
+- 输入采用 UTF-8 编码，每份不超过 2 MiB。JSON 使用单层对象，布尔值小写。请先展开 YAML 合并键。
+- [GitHub 的输入规则](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#onworkflow_dispatchinputs)允许 25 个字段和 65,535 个字符。长度按紧凑 JSON 估算，包含字段名和标点，接近上限时可能受客户端序列化方式影响。只有 `choice` 可以声明 `options`。必填项的默认值为空时仍需提供值。
+- 工具只检查本地参数声明，无法确认 GitHub 环境是否存在、求值表达式，或预测发布脚本的行为。试运行开关是否生效要看实际工作流步骤。

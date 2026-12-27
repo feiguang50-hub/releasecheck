@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "releasecheck"
-version = "0.1.1"
+version = "0.2.0"
 description = "Check saved GitHub Actions inputs against the workflow you plan to run, offline."
 requires-python = ">=3.10"
 dependencies = ["PyYAML>=6.0.2,<7"]
