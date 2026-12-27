@@ -1,8 +1,13 @@
 """Compare a concrete preset with the interface it will use."""
 
+import json
 import re
 
+from .inputs import RunrCoerced
+
 NUMBER = re.compile(r"-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?")
+MAX_INPUTS = 25
+MAX_PAYLOAD = 65_535
 
 
 def valid(kind, value, options):
@@ -22,6 +27,28 @@ def check(current, saved, before=None):
 
     def note(level, code, key, message):
         findings.append({"level": level, "code": code, "field": key, "message": message})
+
+    if max(len(current), len(saved)) > MAX_INPUTS:
+        note(
+            "error",
+            "too_many_inputs",
+            "(inputs)",
+            f"GitHub allows at most {MAX_INPUTS} workflow_dispatch inputs. "
+            f"The workflow declares {len(current)} and the preset supplies {len(saved)}.",
+        )
+    # Measure the inputs object, not file whitespace, the workflow, or other Runr metadata.
+    if all(not isinstance(v, (dict, list)) for v in saved.values()):
+        size = len(json.dumps(saved, ensure_ascii=False, separators=(",", ":")))
+        if size > MAX_PAYLOAD:
+            note(
+                "error",
+                "payload_too_large",
+                "(inputs)",
+                f"The compact inputs JSON is {size:,} characters. "
+                f"GitHub allows {MAX_PAYLOAD:,}. Shorten values or pass a reference.",
+            )
+    if findings:
+        return {"status": "incompatible", "findings": findings}
 
     for key in sorted(saved.keys() - current.keys()):
         if before is not None and key in before:
@@ -61,7 +88,16 @@ def check(current, saved, before=None):
                     if kind == "choice"
                     else f"Use a valid {kind} value."
                 )
+                if isinstance(value, RunrCoerced):
+                    message += " Runr converts this YAML value. Quote it to retain its text."
                 note("error", "invalid_value", key, message)
+            elif isinstance(value, RunrCoerced):
+                note(
+                    "review",
+                    "runr_coercion",
+                    key,
+                    "Runr changes this YAML value before dispatch. Quote it to retain its text.",
+                )
             elif old and old["type"] != kind:
                 note(
                     "review",
@@ -70,15 +106,15 @@ def check(current, saved, before=None):
                     "Type changed. Check the meaning of this saved value.",
                 )
             continue
-        if rule["default"] is not None and not valid(kind, rule["default"], rule["options"]):
+        if rule["required"] and rule["default"] in (None, ""):
+            note("error", "missing", key, "Required input has no usable default. Supply a value.")
+        elif rule["default"] is not None and not valid(kind, rule["default"], rule["options"]):
             note(
                 "review",
                 "invalid_default",
                 key,
                 "The declared default does not match its input type or options. Verify the workflow.",
             )
-        elif rule["required"] and rule["default"] is None:
-            note("error", "missing", key, "Required input has no default. Supply a value.")
         elif old:
             if old["default"] != rule["default"]:
                 note(

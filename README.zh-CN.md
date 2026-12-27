@@ -1,6 +1,6 @@
 # ReleaseCheck
 
-[English](README.md) · [下载 v0.1.0](https://github.com/feiguang50-hub/releasecheck/releases/tag/v0.1.0) · [自动测试](https://github.com/feiguang50-hub/releasecheck/actions/workflows/tests.yml) · [参与开发](CONTRIBUTING.md)
+[English](README.md) · [下载 v0.1.1](https://github.com/feiguang50-hub/releasecheck/releases/tag/v0.1.1) · [自动测试](https://github.com/feiguang50-hub/releasecheck/actions/workflows/tests.yml) · [参与开发](CONTRIBUTING.md)
 
 准备运行 GitHub Actions 时，先检查以前保存的参数还能不能用。ReleaseCheck 只读本地文件，检查时不联网、不上传数据，也不会触发工作流。
 
@@ -18,13 +18,18 @@ ReleaseCheck 会把**你实际保存的参数**与当前工作流声明的 `work
 
 [ROCm 的真实故障](https://github.com/ROCm/TheRock/issues/10608)展示了多传一个字段的影响。即使该字段的值为空，GitHub 也拒绝了那次请求。
 
-可用 [uv](https://docs.astral.sh/uv/) 直接安装指定版本。
+## 安装后直接试用
+
+用 [uv](https://docs.astral.sh/uv/) 安装 v0.1.1，在任意目录都能运行内置示例。安装需要联网，演示全程离线，不会写入文件。
 
 ```sh
-uv tool install git+https://github.com/feiguang50-hub/releasecheck.git@v0.1.0
+uv tool install git+https://github.com/feiguang50-hub/releasecheck.git@v0.1.1
+releasecheck demo
 ```
 
-## 试用示例
+先看到旧配置的 `INCOMPATIBLE`，再看到明确启用试运行后的 `COMPATIBLE`，整段演示退出码为 0。也可以直接[检查自己的配置](#检查自己的配置)。
+
+## 试用源码中的示例
 
 需要 Python 3.10 或更高版本。在仓库根目录使用 [pipx](https://pipx.pypa.io/) 安装。
 
@@ -65,6 +70,8 @@ releasecheck check workflow.yml --inputs inputs.json --baseline old.yml --json
 releasecheck check workflow.yml --runr config.yml --replay NAME
 ```
 
+Runr YAML 中的编号建议加引号。例如，写成 `stage: 001` 时，Runr 实际传给命令的值是 `1`。写成 `stage: "001"` 才能保留前导零。ReleaseCheck 按转换后的文本检查。如果转换后的值仍符合参数要求，工具也会提醒你复核。
+
 加上 `--json` 可输出方便脚本读取的结果。如果希望脚本在出现待复核项时也停下来，请加上 `--strict` 并检查退出码。
 
 ## 退出码
@@ -77,6 +84,8 @@ releasecheck check workflow.yml --runr config.yml --replay NAME
 | `3` | 没有阻断性问题，但需要人工复核。仅在启用 `--strict` 时返回。 |
 
 ## 检查通过意味着什么
+
+工具会检查 [GitHub 的 workflow_dispatch 限制](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#onworkflow_dispatchinputs)，最多 25 个输入参数，参数内容合计最多 65,535 个字符。长度按已保存参数的紧凑 JSON 估算，包含字段名和标点。不同客户端的序列化方式可能影响临界值。必填字段的默认值为空时，仍需提供非空值。
 
 ReleaseCheck 只能检查本地文件声明的参数。它无法核实 GitHub 上的环境是否存在、求值 Actions 表达式，也无法判断任务或发布脚本最终会执行哪些操作。检查通过并不保证一定是试运行，也不保证部署成功。
 

@@ -1,6 +1,9 @@
 """Input readers. Never evaluate a workflow or expand tags into Python objects."""
 
 import json
+import math
+import re
+from decimal import Decimal
 from pathlib import Path
 
 import yaml
@@ -25,6 +28,64 @@ class _Loader(yaml.BaseLoader):
         return _unique(
             (self.construct_object(k, deep), self.construct_object(v, deep)) for k, v in node.value
         )
+
+
+class RunrCoerced(str):
+    """The text passed to gh differs from the unquoted YAML scalar."""
+
+
+def _runr_number(text):
+    # Runr uses YAML 1.2 and passes JavaScript stringified numbers to gh -f.
+    # In particular, 010 is decimal ten, not octal eight or the string "010".
+    if text.lower() == ".nan":
+        return "NaN"
+    if text.lower() in (".inf", "+.inf", "-.inf"):
+        return "-Infinity" if text.startswith("-") else "Infinity"
+    if text.startswith(("0x", "0o")):
+        try:
+            number = float(int(text, 0))
+        except OverflowError:
+            number = math.inf
+    else:
+        number = float(text)
+    if not math.isfinite(number):
+        return "-Infinity" if number < 0 else "Infinity"
+    if number == 0:
+        return "0"
+    if 1e-6 <= abs(number) < 1e21:
+        return format(Decimal(repr(number)), "f").removesuffix(".0")
+    return repr(number).replace("e-0", "e-")
+
+
+class _RunrLoader(_Loader):
+    def construct_scalar(self, node):
+        raw = super().construct_scalar(node)
+        if node.tag in ("tag:yaml.org,2002:int", "tag:yaml.org,2002:float"):
+            text = _runr_number(raw)
+        elif node.tag == "tag:yaml.org,2002:bool":
+            text = raw.lower()
+        elif node.tag == "tag:yaml.org,2002:null":
+            text = "null"
+        else:
+            return raw
+        return RunrCoerced(text) if text != raw else text
+
+
+# Implicit resolvers apply to plain scalars only. Quoted IDs and !!str stay literal.
+_RunrLoader.add_implicit_resolver(
+    "tag:yaml.org,2002:float",
+    re.compile(
+        r"^(?:0x[0-9a-fA-F]+|0o[0-7]+|[+-]?\.(?:inf|Inf|INF)|\.(?:nan|NaN|NAN)"
+        r"|[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?)$"
+    ),
+    list("0123456789+-."),
+)
+_RunrLoader.add_implicit_resolver(
+    "tag:yaml.org,2002:bool", re.compile(r"^(?:[Tt]rue|TRUE|[Ff]alse|FALSE)$"), list("TtFf")
+)
+_RunrLoader.add_implicit_resolver(
+    "tag:yaml.org,2002:null", re.compile(r"^(?:~|[Nn]ull|NULL)?$"), ["~", "N", "n", ""]
+)
 
 
 def read(path):
@@ -53,10 +114,12 @@ def _mapping(value):
     return obj
 
 
-def _load(text):
+def _load(text, loader=_Loader):
     try:
-        return _mapping(yaml.load(text, Loader=_Loader))
-    except (yaml.YAMLError, RecursionError):
+        return _mapping(yaml.load(text, Loader=loader))
+    except InputError:
+        raise
+    except (yaml.YAMLError, RecursionError, ValueError):
         raise InputError("Malformed YAML. Check indentation and document boundaries.") from None
 
 
@@ -76,7 +139,7 @@ def preset(text):
 
 
 def replay(text, nickname):
-    records = _load(text).get("replays")
+    records = _load(text, _RunrLoader).get("replays")
     if not isinstance(records, list):
         raise InputError("Expected a Runr configuration with a replays list.")
     matches = [r for r in records if _mapping(r).get("nickname") == nickname]

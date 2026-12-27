@@ -68,6 +68,30 @@ class ReleaseCheckCliEdges(unittest.TestCase):
     def test_required_false_zero_and_unicode_are_present(self):
         self.invoke(self.inputs(VALID) + ["--strict"], 0, "compatible")
 
+    def test_demo_does_not_need_repository_files(self):
+        result = subprocess.run(
+            [sys.executable, "-m", "releasecheck", "demo"],
+            cwd=self.folder,
+            capture_output=True,
+            timeout=20,
+            check=True,
+        )
+        self.assertIn(b"\nINCOMPATIBLE", result.stdout)
+        self.assertIn(b"\nCOMPATIBLE", result.stdout)
+        self.assertIn(b"--inputs", result.stdout)
+
+    def test_runr_leading_zeros_change_choice(self):
+        self.write("publish.yml", workflow({"stage": {"type": "choice", "options": ["001"]}}))
+        for raw, rc, status in (("001", 1, "incompatible"), ("'001'", 0, "compatible")):
+            config = self.write(
+                "config.yml", "replays:\n  - nickname: test\n    inputs:\n      stage: " + raw
+            )
+            self.invoke(["--runr", config, "--replay", "test", "--strict"], rc, status)
+
+    def test_oversize_inputs_block_dispatch_without_revealing_values(self):
+        values = {**VALID, "title": PRIVATE + "x" * 65_536}
+        self.invoke(self.inputs(values) + ["--strict"], 1, "incompatible", "(inputs)")
+
     def test_invalid_values_are_rejected_without_echoing_them(self):
         for key, value in (
             ("publish", PRIVATE),

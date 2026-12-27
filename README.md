@@ -1,6 +1,6 @@
 # ReleaseCheck
 
-[简体中文](README.zh-CN.md) · [Download v0.1.0](https://github.com/feiguang50-hub/releasecheck/releases/tag/v0.1.0) · [CI](https://github.com/feiguang50-hub/releasecheck/actions/workflows/tests.yml) · [Contributing](CONTRIBUTING.md)
+[简体中文](README.zh-CN.md) · [Download v0.1.1](https://github.com/feiguang50-hub/releasecheck/releases/tag/v0.1.1) · [CI](https://github.com/feiguang50-hub/releasecheck/actions/workflows/tests.yml) · [Contributing](CONTRIBUTING.md)
 
 Check saved GitHub Actions inputs against the workflow you plan to run. ReleaseCheck reads local files, makes no network requests, and never starts a workflow.
 
@@ -18,13 +18,18 @@ ReleaseCheck checks the **values you saved** against the current `workflow_dispa
 
 A [real failure in ROCm](https://github.com/ROCm/TheRock/issues/10608) shows why an extra field matters. GitHub rejected a request even though the extra value was empty. This tool checks local input definitions, including that case.
 
-Install the tagged release directly with [uv](https://docs.astral.sh/uv/).
+## Try it without a checkout
+
+With [uv](https://docs.astral.sh/uv/), install v0.1.1 and run a built-in example from any directory. Installation needs a connection. The demo itself is offline and writes no files.
 
 ```sh
-uv tool install git+https://github.com/feiguang50-hub/releasecheck.git@v0.1.0
+uv tool install git+https://github.com/feiguang50-hub/releasecheck.git@v0.1.1
+releasecheck demo
 ```
 
-## Try it
+You will see `INCOMPATIBLE` for the old preset, then `COMPATIBLE` after the dry-run switch is explicitly enabled. The demo exits with 0. To check your own files, use [check](#check-your-own-preset).
+
+## Try the source examples
 
 Use Python 3.10 or later. From the repository root, install with [pipx](https://pipx.pypa.io/).
 
@@ -65,6 +70,8 @@ For a saved Runr replay, replace `--inputs` with `--runr` and `--replay`. Choose
 releasecheck check workflow.yml --runr config.yml --replay NAME
 ```
 
+Quote identifiers in Runr YAML. For example, `stage: 001` becomes `1` when Runr builds the command, whereas `stage: "001"` keeps the leading zeros. ReleaseCheck checks the converted text against the workflow and flags conversions for review even when the value is accepted.
+
 Use `--json` for machine-readable output. Add `--strict` to stop a script when a check calls for human review.
 
 ## Exit codes
@@ -77,6 +84,8 @@ Use `--json` for machine-readable output. Add `--strict` to stop a script when a
 | `3` | Review needed, with no blocking incompatibility. Only returned with `--strict`. |
 
 ## What a passing check means
+
+The check applies [GitHub's workflow_dispatch limits](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#onworkflow_dispatchinputs) of 25 inputs and 65,535 characters. It estimates payload length using compact JSON for the saved inputs, including field names and punctuation. A client's serialization can differ near the limit. A required input with an empty default still needs a non-empty value.
 
 ReleaseCheck checks the declared inputs in the local files you provide. It cannot verify that a GitHub environment exists, evaluate Actions expressions, or determine what a job or release script will actually do. A passing check does not guarantee a dry run or a successful deployment.
 
