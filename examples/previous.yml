@@ -1,0 +1,14 @@
+name: Release demo
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        type: string
+        description: A release tag, or dry-run to only preview
+        required: true
+        default: dry-run
+jobs:
+  example:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "Example only"

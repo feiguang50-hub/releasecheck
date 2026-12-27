@@ -1,0 +1,13 @@
+replays:
+  - nickname: old-preview
+    repo: example/project
+    workflow: Release demo
+    branch: main
+    inputs:
+      tag: dry-run
+  - nickname: preview
+    repo: example/project
+    workflow: Release demo
+    branch: main
+    inputs:
+      dry-run: true
