@@ -85,7 +85,11 @@ class ReleaseCheckCliEdges(unittest.TestCase):
         cmd = [sys.executable, "-m", "releasecheck", "check", self.current, "--inputs", "-"]
         for as_json in (True, False):
             result = subprocess.run(
-                cmd + (["--json"] if as_json else []), input=raw, capture_output=True, timeout=20
+                cmd + (["--json"] if as_json else []),
+                input=raw,
+                capture_output=True,
+                timeout=20,
+                check=False,
             )
             self.assertEqual(result.returncode, 1)
             for stream in (result.stdout, result.stderr):
@@ -110,7 +114,7 @@ class ReleaseCheckCliEdges(unittest.TestCase):
             "--json",
         ]
         for raw in (b'{"x": "' + PRIVATE.encode() + b'",\n}', b"\xff", b" " * (2_097_152 + 1)):
-            result = subprocess.run(cmd, input=raw, capture_output=True, timeout=20)
+            result = subprocess.run(cmd, input=raw, capture_output=True, timeout=20, check=False)
             self.assertEqual(result.returncode, 2)
             report = json.loads(result.stdout)
             self.assertEqual((report["status"], report["source"]), ("invalid", "preset"))
@@ -129,12 +133,14 @@ class ReleaseCheckCliEdges(unittest.TestCase):
             "-",
             "--strict",
         ]
-        result = subprocess.run(cmd + self.inputs({}), input=old, capture_output=True, timeout=20)
+        result = subprocess.run(
+            cmd + self.inputs({}), input=old, capture_output=True, timeout=20, check=False
+        )
         self.assertEqual(result.returncode, 3)
         self.assertIn(b"publish.yml:4: review[first_choice_changed]", result.stdout)
         self.assertIn(b"stdin:4", result.stdout)
         conflict = subprocess.run(
-            cmd + ["--inputs", "-"], input=old, capture_output=True, timeout=20
+            cmd + ["--inputs", "-"], input=old, capture_output=True, timeout=20, check=False
         )
         self.assertEqual(conflict.returncode, 2)
         self.assertIn(b"Only one file", conflict.stderr)
@@ -158,7 +164,7 @@ class ReleaseCheckCliEdges(unittest.TestCase):
             "test",
             "--json",
         ]
-        result = subprocess.run(cmd, capture_output=True, timeout=20)
+        result = subprocess.run(cmd, capture_output=True, timeout=20, check=False)
         self.assertEqual(result.returncode, 1)
         finding = json.loads(result.stdout)["findings"][0]
         self.assertEqual(finding["lines"], {"preset": 6, "workflow": 4})
@@ -180,6 +186,7 @@ class ReleaseCheckCliEdges(unittest.TestCase):
             cwd=root,
             capture_output=True,
             timeout=20,
+            check=False,
         )
         self.assertEqual(result.returncode, 1, result.stderr)
         output = result.stdout.decode("utf-8").replace("\r\n", "\n").strip()

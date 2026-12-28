@@ -71,14 +71,14 @@ def check(current, saved, before=None):
                 "error",
                 "removed",
                 key,
-                "Saved field was removed. Check its replacement before retrying.",
+                "The workflow no longer accepts this input.",
             )
         else:
             note(
                 "error",
                 "unknown",
                 key,
-                "Not declared by the target workflow. Verify the file and field name.",
+                "The workflow does not declare this input.",
             )
 
     if before is not None:
@@ -87,7 +87,7 @@ def check(current, saved, before=None):
                 "review",
                 "removed_implicit",
                 key,
-                "Old field was omitted. Check whether its behavior still applies.",
+                "The workflow removed an input the preset left unset.",
             )
 
     for key, rule in current.items():
@@ -102,17 +102,17 @@ def check(current, saved, before=None):
                 "error",
                 "invalid_choice_default",
                 key,
-                "The workflow default is missing from the choice list. Fix the declaration.",
+                "The default must be one of the listed options.",
                 attribute="default",
             )
             continue
         if key in saved:
             value = saved[key]
             if rule["required"] and value == "":
-                note("error", "empty", key, "Provide a non-empty value for this required field.")
+                note("error", "empty", key, "A required input cannot be empty.")
             elif not valid(kind, value, rule["options"]):
                 message = (
-                    "Select a currently listed option."
+                    "Use a listed option with the same capitalization."
                     if kind == "choice"
                     else f"Use a valid {kind} value."
                 )
@@ -137,7 +137,7 @@ def check(current, saved, before=None):
                     "review",
                     "type_changed",
                     key,
-                    "Type changed. Check the meaning of this saved value.",
+                    f"Input type changed from {old['type']} to {kind}. The saved value still parses.",
                     attribute="type",
                 )
             continue
@@ -146,7 +146,7 @@ def check(current, saved, before=None):
                 "error",
                 "missing",
                 key,
-                "Required input has no usable default. Supply a value.",
+                "Supply this required input. It has no usable default.",
                 attribute="required",
             )
         elif rule["default"] is not None and not valid(kind, rule["default"], rule["options"]):
@@ -154,7 +154,7 @@ def check(current, saved, before=None):
                 "review",
                 "invalid_default",
                 key,
-                "The declared default does not match the input type. Verify the workflow.",
+                "The default is invalid for this input type.",
                 attribute="default",
             )
         elif old:
@@ -163,7 +163,7 @@ def check(current, saved, before=None):
                     "review",
                     "default_changed",
                     key,
-                    "Omitted input now has a different default. Confirm or set explicitly.",
+                    "The default changed. Set this input to keep the previous behavior.",
                     attribute="default",
                 )
             elif (
@@ -175,7 +175,7 @@ def check(current, saved, before=None):
                     "review",
                     "first_choice_changed",
                     key,
-                    "The first option changed and there is no declared default. Choose explicitly.",
+                    "The first option changed. Set a value because there is no default.",
                     attribute="options",
                 )
             if rule["required"] and not old["required"]:
@@ -183,7 +183,7 @@ def check(current, saved, before=None):
                     "review",
                     "became_required",
                     key,
-                    "This omitted field is now required. Confirm the default or supply a value.",
+                    "This input is now required. The preset relies on its default.",
                     attribute="required",
                 )
             if old["type"] != kind:
@@ -191,7 +191,7 @@ def check(current, saved, before=None):
                     "review",
                     "type_changed",
                     key,
-                    "Type changed. Confirm the implicit behavior.",
+                    f"Input type changed from {old['type']} to {kind}. The preset leaves it unset.",
                     attribute="type",
                 )
         elif before is not None:
@@ -200,7 +200,7 @@ def check(current, saved, before=None):
                     "review",
                     "added_required",
                     key,
-                    "New required field. Check the default or set it explicitly.",
+                    "New required input. The preset relies on its default.",
                     attribute="default",
                 )
             else:
@@ -208,7 +208,7 @@ def check(current, saved, before=None):
                     "info",
                     "added_optional",
                     key,
-                    "New optional field. Check whether to set it explicitly.",
+                    "New optional input.",
                 )
 
     levels = {f["level"] for f in findings}

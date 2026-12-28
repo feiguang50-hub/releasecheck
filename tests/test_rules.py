@@ -8,6 +8,16 @@ from releasecheck.inputs import InputError, preset, replay, workflow
 
 
 class Rules(unittest.TestCase):
+    def test_type_change_names_both_types_without_the_saved_value(self):
+        prefix = "on:\n  workflow_dispatch:\n    inputs:\n      channel:\n"
+        old = workflow(prefix + "        type: string\n")
+        new = workflow(prefix + "        type: choice\n        options: [private-label]\n")
+        for values in ({}, {"channel": "private-label"}):
+            report = check(new, values, old)
+            finding = next(f for f in report["findings"] if f["code"] == "type_changed")
+            self.assertIn("from string to choice", finding["message"])
+            self.assertNotIn("private-label", json.dumps(report))
+
     def test_workflow_and_preset_field_limits(self):
         small = {f"k{i}": {} for i in range(25)}
         large = dict(small, one_more={})

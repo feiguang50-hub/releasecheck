@@ -1,45 +1,49 @@
 # ReleaseCheck
 
-Your saved release preset says `{"tag":"dry-run"}`. The new workflow dropped `tag`. Delete that key and the request looks clean, but [the new preview switch defaults to false](examples/demo.yml#L9).
+Check a JSON preset or Runr replay against the `workflow_dispatch` inputs in a local GitHub Actions workflow. No workflow runs are started.
+
+[简体中文](README.zh-CN.md) · [Download](https://github.com/feiguang50-hub/releasecheck/releases/tag/v0.2.1) · [Tests](https://github.com/feiguang50-hub/releasecheck/actions/workflows/tests.yml) · [Contributing](CONTRIBUTING.md)
+
+```sh
+releasecheck check .github/workflows/release.yml --inputs preview.json
+```
+
+## Example
+
+The [old workflow](examples/previous.yml#L5) accepted `{"tag":"dry-run"}`. The [new workflow](examples/demo.yml#L9) replaced `tag` with a boolean input named `dry-run`.
 
 ```text
 INCOMPATIBLE    1 supplied, 1 declared
 saved.json:1: error[removed] "tag"
-  Saved field was removed. Check its replacement before retrying.
+  The workflow no longer accepts this input.
   See previous.yml:5
 demo.yml:9: review[added_required] "dry-run"
-  New required field. Check the default or set it explicitly.
+  New required input. The preset relies on its default.
 ```
 
-ReleaseCheck compares a JSON preset or a Runr replay with the `workflow_dispatch` inputs in a local GitHub Actions file. It never starts a job. In [this example](examples/), the intended replacement is [`{"dry-run":true}`](examples/reviewed.json).
+The new input defaults to `false`. Use [`{"dry-run":true}`](examples/reviewed.json) to request a preview.
 
-[简体中文](README.zh-CN.md) · [Download](https://github.com/feiguang50-hub/releasecheck/releases/tag/v0.2.0) · [Tests](https://github.com/feiguang50-hub/releasecheck/actions/workflows/tests.yml) · [Contributing](CONTRIBUTING.md)
+## Install
 
-## Try the example
-
-Install with [uv](https://docs.astral.sh/uv/) and Python 3.10+. The demo is bundled and runs offline from any directory.
+Use Python 3.10+ and [uv](https://docs.astral.sh/uv/). The demo uses bundled files.
 
 ```sh
-uv tool install https://github.com/feiguang50-hub/releasecheck/releases/download/v0.2.0/releasecheck-0.2.0-py3-none-any.whl
+uv tool install https://github.com/feiguang50-hub/releasecheck/releases/download/v0.2.1/releasecheck-0.2.1-py3-none-any.whl
 releasecheck demo
 ```
 
-From a source checkout you can use `python -m pip install .` in a virtual environment. Reproduce the report above with the first command, which returns 1. The second checks the reviewed preset against the current workflow and returns 0.
+From a checkout, install with `python -m pip install .` in a virtual environment. The commands below check the original preset (exit 1) and its replacement (exit 0).
 
 ```sh
 releasecheck check examples/demo.yml --inputs examples/saved.json --baseline examples/previous.yml
 releasecheck check examples/demo.yml --inputs examples/reviewed.json --strict
 ```
 
-## Before you dispatch
+## Compare workflow revisions
 
-Use the workflow from the branch or tag you intend to run. The JSON file should contain just the input names and values. Even an empty value can cause a rejected request when the field no longer exists, as in [this ROCm incident](https://github.com/ROCm/TheRock/issues/10608).
+Use the workflow file from the branch or tag you intend to run. Even a blank value for a removed field can cause a [rejected dispatch](https://github.com/ROCm/TheRock/issues/10608).
 
-```sh
-releasecheck check .github/workflows/release.yml --inputs preview.json
-```
-
-While editing a workflow, pipe its committed version directly from Git. This compares `HEAD` with your working copy, without a temporary file.
+Pass the committed workflow on stdin to compare it with the working copy.
 
 ```sh
 git show HEAD:.github/workflows/release.yml | releasecheck check .github/workflows/release.yml --baseline - --inputs preview.json --strict

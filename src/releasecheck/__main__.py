@@ -57,11 +57,11 @@ def _demo():
     print('Saved preset    {"tag":"dry-run"}')
     saved = preset('{"tag":"dry-run"}')
     _print_report(check(current, saved, previous), saved, current, names)
-    print("\nThe new switch defaults to false. To request a preview, set it explicitly.")
+    print("\ndemo.yml:9 sets dry-run to false by default.")
     print('Revised preset  {"dry-run":true} (current workflow only)')
     revised = preset('{"dry-run":true}')
     _print_report(check(current, revised), revised, current, names)
-    print("\nTry your files with releasecheck check workflow.yml --inputs inputs.json")
+    print("\n$ releasecheck check workflow.yml --inputs inputs.json")
     return 0
 
 
@@ -70,20 +70,20 @@ def main(argv=None):
         sys.stdout.reconfigure(errors="backslashreplace")
     parser = argparse.ArgumentParser(
         prog="releasecheck",
-        description="Check local release presets without running GitHub Actions.",
+        description="Check saved inputs against a local GitHub Actions workflow.",
     )
     parser.add_argument("--version", action="version", version="%(prog)s " + __version__)
     sub = parser.add_subparsers(dest="command", required=True)
-    sub.add_parser("demo", help="Try a before-and-after check without preparing any files.")
+    sub.add_parser("demo", help="Compare the bundled presets.")
     cmd = sub.add_parser(
         "check",
-        help="Compare a saved input set with workflow_dispatch fields.",
+        help="Check a preset against workflow_dispatch inputs.",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog=(
             "releasecheck check workflow.yml --inputs inputs.json --baseline old.yml\n"
             "git show HEAD:workflow.yml | releasecheck check workflow.yml --inputs saved.json --baseline -\n"
             "releasecheck check workflow.yml --runr config.yml --replay preview\n\n"
-            "Use - for one file to read it from stdin. Checks never dispatch workflows.\n"
+            "Use - to read one file from stdin. No workflows are started.\n"
             "Exit codes   0 no blocker   1 incompatible   2 invalid   3 review (--strict)"
         ),
     )
