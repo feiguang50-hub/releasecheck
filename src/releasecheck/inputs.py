@@ -185,14 +185,62 @@ def preset(text):
         raise InputError("Invalid JSON. Expected an object with input names and values.") from None
 
 
-def replay(text, nickname):
+def read_replays(text):
     records = _load(text, _RunrLoader).get("replays")
     if not isinstance(records, list):
         raise InputError("Expected a Runr configuration with a replays list.")
-    matches = [r for r in records if _mapping(r).get("nickname") == nickname]
+    grouped = {}
+    for record in records:
+        name = _mapping(record).get("nickname")
+        if isinstance(name, str):
+            grouped.setdefault(name, []).append(record)
+    return grouped
+
+
+def select_replay(records, nickname):
+    matches = records.get(nickname, ())
     if len(matches) != 1:
         raise InputError("Expected exactly one saved replay with that nickname.")
     return _mapping(matches[0].get("inputs"))
+
+
+def replay(text, nickname):
+    return select_replay(read_replays(text), nickname)
+
+
+def _input_rule(spec, declaration_line):
+    if not isinstance(spec, dict):
+        raise InputError(f"Line {declaration_line}: expected a mapping of input settings.")
+    rule = _mapping(spec)
+
+    def problem(attribute, message):
+        line = rule.lines.get(attribute, declaration_line)
+        return InputError(f"Line {line}: {message}")
+
+    kind = rule.get("type", "string")
+    options = rule.get("options", [])
+    required = rule.get("required", "false")
+    if kind not in ("string", "number", "boolean", "choice", "environment"):
+        raise problem("type", "Unknown workflow input type.")
+    if not isinstance(required, str) or required.lower() not in ("true", "false"):
+        raise problem("required", "Expected a boolean required flag.")
+    if "default" in rule and not isinstance(rule["default"], str):
+        raise problem("default", "Expected a scalar default.")
+    if not isinstance(options, list) or not all(isinstance(v, str) for v in options):
+        raise problem("options", "Expected a list of scalar options.")
+    if "options" in rule and kind != "choice":
+        raise problem("options", "only choice inputs accept options.")
+    if kind == "choice" and not options:
+        raise problem("options", "A choice field requires at least one option.")
+    return _Located(
+        {
+            "type": kind,
+            "required": required.lower() == "true",
+            "default": rule.get("default"),
+            "options": options,
+        },
+        rule.lines,
+    )
 
 
 def workflow(text):
@@ -208,30 +256,5 @@ def workflow(text):
     raw = _mapping(dispatch).get("inputs", {})
     result = _Located({}, getattr(raw, "lines", {}))
     for name, spec in _mapping(raw).items():
-        rule = _mapping(spec)
-        kind = rule.get("type", "string")
-        options = rule.get("options", [])
-        required = rule.get("required", "false")
-        if kind not in ("string", "number", "boolean", "choice", "environment"):
-            raise InputError("Unknown workflow input type.")
-        if not isinstance(required, str) or required.lower() not in ("true", "false"):
-            raise InputError("Expected a boolean required flag.")
-        if "default" in rule and not isinstance(rule["default"], str):
-            raise InputError("Expected a scalar default.")
-        if not isinstance(options, list) or not all(isinstance(v, str) for v in options):
-            raise InputError("Expected a list of scalar options.")
-        if "options" in rule and kind != "choice":
-            line = rule.lines["options"]
-            raise InputError(f"Line {line}: only choice inputs accept options.")
-        if kind == "choice" and not options:
-            raise InputError("A choice field requires at least one option.")
-        result[name] = _Located(
-            {
-                "type": kind,
-                "required": required.lower() == "true",
-                "default": rule.get("default"),
-                "options": options,
-            },
-            rule.lines,
-        )
+        result[name] = _input_rule(spec, raw.lines[name])
     return result

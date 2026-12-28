@@ -2,7 +2,7 @@
 
 Check a JSON preset or Runr replay against the `workflow_dispatch` inputs in a local GitHub Actions workflow. No workflow runs are started.
 
-[简体中文](README.zh-CN.md) · [Download](https://github.com/feiguang50-hub/releasecheck/releases/tag/v0.2.1) · [Tests](https://github.com/feiguang50-hub/releasecheck/actions/workflows/tests.yml) · [Contributing](CONTRIBUTING.md)
+[简体中文](README.zh-CN.md) · [Download](https://github.com/feiguang50-hub/releasecheck/releases/tag/v0.3.0) · [Tests](https://github.com/feiguang50-hub/releasecheck/actions/workflows/tests.yml) · [Contributing](CONTRIBUTING.md)
 
 ```sh
 releasecheck check .github/workflows/release.yml --inputs preview.json
@@ -28,7 +28,7 @@ The new input defaults to `false`. Use [`{"dry-run":true}`](examples/reviewed.js
 Use Python 3.10+ and [uv](https://docs.astral.sh/uv/). The demo uses bundled files.
 
 ```sh
-uv tool install https://github.com/feiguang50-hub/releasecheck/releases/download/v0.2.1/releasecheck-0.2.1-py3-none-any.whl
+uv tool install https://github.com/feiguang50-hub/releasecheck/releases/download/v0.3.0/releasecheck-0.3.0-py3-none-any.whl
 releasecheck demo
 ```
 
@@ -38,6 +38,19 @@ From a checkout, install with `python -m pip install .` in a virtual environment
 releasecheck check examples/demo.yml --inputs examples/saved.json --baseline examples/previous.yml
 releasecheck check examples/demo.yml --inputs examples/reviewed.json --strict
 ```
+
+## Check several presets together
+
+Repeat `--inputs` for each file. In this checkout the first preset fails, the second passes and the command exits with 1.
+
+```sh
+releasecheck check examples/demo.yml --inputs examples/saved.json --inputs examples/reviewed.json
+releasecheck check examples/demo.yml --runr examples/runr.yml --replay old-preview --replay preview
+```
+
+Each preset gets a result in argument order. A malformed preset does not stop the others. The exit code covers the whole batch. Invalid input takes priority over incompatible presets, followed by review with `--strict`. A broken shared workflow, baseline or Runr file stops the check.
+
+For multiple presets, `--json` includes `status`, `counts` and `reports`. Each report has a one-based index and a file basename or Runr nickname. A single preset keeps the original JSON format.
 
 ## Compare workflow revisions
 
@@ -49,7 +62,7 @@ Pass the committed workflow on stdin to compare it with the working copy.
 git show HEAD:.github/workflows/release.yml | releasecheck check .github/workflows/release.yml --baseline - --inputs preview.json --strict
 ```
 
-One file at a time can come from standard input. For a preset produced by another tool, use `--inputs -`. Add `--json` for scripts. Each field finding can include one-based `lines` for `preset`, `workflow` and `baseline`. Text diagnostics show file basenames and field names. Both formats leave out the input values.
+One file at a time can come from standard input. For a preset produced by another tool, use `--inputs -`. Add `--json` for scripts. Each field finding can include one-based `lines` for `preset`, `workflow` and `baseline`. Text diagnostics show file basenames and field names. Both formats leave out the input values. For an unknown or removed field, a unique close match can appear as a `suggestion` with the declared field name and line. A suggestion never changes a preset or turns an error into a pass.
 
 | What changed | Preset omits the field | Preset sets it explicitly |
 | --- | --- | --- |
@@ -67,7 +80,7 @@ releasecheck check examples/demo.yml --runr examples/runr.yml --replay old-previ
 releasecheck check examples/demo.yml --runr examples/runr.yml --replay preview
 ```
 
-Only the named replay's inputs are checked. Confirm its repository, branch and workflow yourself. Quote identifiers such as `stage: "001"`. Runr converts unquoted `001` to `1`. ReleaseCheck tests the converted text and flags a conversion for review even if it passes.
+Only the requested replays are checked. Confirm their repository, branch and workflow separately. Quote identifiers such as `stage: "001"`. Runr converts unquoted `001` to `1`. ReleaseCheck tests the converted text and flags a conversion for review even if it passes.
 
 ## Exit codes
 

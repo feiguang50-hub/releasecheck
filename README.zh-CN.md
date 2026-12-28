@@ -2,7 +2,7 @@
 
 检查保存的 JSON 参数或 Runr 预设是否符合 GitHub Actions 工作流的 `workflow_dispatch` 声明。只读本地文件，不触发工作流。
 
-[English](README.md) · [下载](https://github.com/feiguang50-hub/releasecheck/releases/tag/v0.2.1) · [测试](https://github.com/feiguang50-hub/releasecheck/actions/workflows/tests.yml) · [参与开发](CONTRIBUTING.md)
+[English](README.md) · [下载](https://github.com/feiguang50-hub/releasecheck/releases/tag/v0.3.0) · [测试](https://github.com/feiguang50-hub/releasecheck/actions/workflows/tests.yml) · [参与开发](CONTRIBUTING.md)
 
 ```sh
 releasecheck check .github/workflows/release.yml --inputs preview.json
@@ -28,7 +28,7 @@ demo.yml:9: review[added_required] "dry-run"
 使用 Python 3.10 或更高版本和 [uv](https://docs.astral.sh/uv/)。`demo` 用的是包内示例。
 
 ```sh
-uv tool install https://github.com/feiguang50-hub/releasecheck/releases/download/v0.2.1/releasecheck-0.2.1-py3-none-any.whl
+uv tool install https://github.com/feiguang50-hub/releasecheck/releases/download/v0.3.0/releasecheck-0.3.0-py3-none-any.whl
 releasecheck demo
 ```
 
@@ -38,6 +38,19 @@ releasecheck demo
 releasecheck check examples/demo.yml --inputs examples/saved.json --baseline examples/previous.yml
 releasecheck check examples/demo.yml --inputs examples/reviewed.json --strict
 ```
+
+## 一次检查多份预设
+
+每份 JSON 写一个 `--inputs`，同一个 Runr 配置里的每个预设写一个 `--replay`。用仓库自带的示例运行下面两条命令，每次都是第一份不兼容、第二份通过，退出码为 1。
+
+```sh
+releasecheck check examples/demo.yml --inputs examples/saved.json --inputs examples/reviewed.json
+releasecheck check examples/demo.yml --runr examples/runr.yml --replay old-preview --replay preview
+```
+
+程序按命令中的顺序列出结果。某一份预设格式不对，后面的仍会检查。整批退出码先看有没有输入错误，再看有没有不兼容项，最后看 `--strict` 下是否需要复核。共用的工作流、对照文件或 Runr 配置有误时，整批无法继续。
+
+多份预设的 `--json` 输出包括整批状态 `status`、各状态数量 `counts` 和逐份结果 `reports`。每份结果带有从 1 开始的序号和文件名或 Runr 昵称。只检查一份时沿用原来的 JSON 格式。
 
 ## 比较两个版本的工作流
 
@@ -49,7 +62,7 @@ releasecheck check examples/demo.yml --inputs examples/reviewed.json --strict
 git show HEAD:.github/workflows/release.yml | releasecheck check .github/workflows/release.yml --baseline - --inputs preview.json --strict
 ```
 
-每次可以用 `-` 从标准输入读取一个文件。如果参数由其他工具生成，用 `--inputs -` 即可。加 `--json` 后，字段诊断中的 `lines` 会标出能定位到的行号，分别对应 `preset`（预设）、`workflow`（当前工作流）和 `baseline`（旧版），从 1 开始计数。文本诊断会显示文件名和字段名。两种输出都省略参数值。
+每次可以用 `-` 从标准输入读取一个文件。如果参数由其他工具生成，用 `--inputs -` 即可。加 `--json` 后，字段诊断中的 `lines` 会标出能定位到的行号，分别对应 `preset`（预设）、`workflow`（当前工作流）和 `baseline`（旧版），从 1 开始计数。文本诊断会显示文件名和字段名。两种输出都省略参数值。遇到未声明或已删除的字段，如果有唯一相近的字段名，程序会给出候选名称和声明行号（JSON 中的 `suggestion`），不会替你修改文件或放行。
 
 | 提供旧版作对照时 | 预设里没有这个字段 | 预设明确设置了值 |
 | --- | --- | --- |

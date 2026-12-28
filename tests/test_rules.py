@@ -175,3 +175,33 @@ class Rules(unittest.TestCase):
         result = check(new, {}, {})
         self.assertEqual(result["status"], "compatible")
         self.assertEqual(result["findings"][0]["code"], "added_optional")
+
+    def test_one_close_unused_field_is_only_a_hint(self):
+        prefix = "on:\n  workflow_dispatch:\n    inputs:\n"
+        current = workflow(
+            prefix + "      dry-run: {type: boolean}\n      environment: {type: string}\n"
+        )
+        old = workflow(prefix + "      dry_run: {type: boolean}\n")
+        values = {"dry_run": True, "enviroment": "private"}
+        result = check(current, values, old)
+        self.assertEqual(result["status"], "incompatible")
+        self.assertNotIn("private", json.dumps(result))
+        hints = {
+            f["field"]: f.get("suggestion") for f in result["findings"] if f["level"] == "error"
+        }
+        self.assertEqual(hints["dry_run"], {"field": "dry-run", "line": 4})
+        self.assertEqual(hints["enviroment"], {"field": "environment", "line": 5})
+        self.assertEqual(values, {"dry_run": True, "enviroment": "private"})
+        for saved in ({"dry_run": True, "dry-run": False}, {"xyz": "private"}):
+            self.assertNotIn("suggestion", check(current, saved)["findings"][0])
+        ambiguous = workflow(prefix + "      dry-run: {}\n      Dry_Run: {}\n")
+        self.assertNotIn("suggestion", check(ambiguous, {"dry_run": True})["findings"][0])
+
+    def test_attribute_error_points_to_setting_without_its_value(self):
+        prefix = "on:\n  workflow_dispatch:\n    inputs:\n      task:\n"
+        for field in ("options", "type", "required"):
+            with self.assertRaisesRegex(InputError, "Line 5") as err:
+                workflow(prefix + f"        {field}: private\n")
+            self.assertNotIn("private", str(err.exception))
+        with self.assertRaisesRegex(InputError, "Line 4"):
+            workflow(prefix + "        type: choice\n")

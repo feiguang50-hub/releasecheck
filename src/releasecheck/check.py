@@ -2,6 +2,7 @@
 
 import json
 import re
+from difflib import get_close_matches
 
 from .inputs import RunrCoerced
 
@@ -29,6 +30,19 @@ def _location(mapping, key, attribute=None):
     return getattr(mapping[key], "lines", {}).get(attribute, declaration)
 
 
+def _similar_field(key, current, saved):
+    """Suggest a single unused declaration. Never infer a value or apply a rename."""
+    if not 3 <= len(key) <= 128:
+        return None
+    candidates = [k for k in current if k not in saved and 3 <= len(k) <= 128]
+    folded = key.casefold().replace("-", "_")
+    exact = [k for k in candidates if k.casefold().replace("-", "_") == folded]
+    if exact:
+        return exact[0] if len(exact) == 1 else None
+    near = get_close_matches(key, candidates, n=2, cutoff=0.84)
+    return near[0] if len(near) == 1 else None
+
+
 def check(current, saved, before=None):
     findings = []
 
@@ -42,6 +56,7 @@ def check(current, saved, before=None):
         if any(positions.values()):
             item["lines"] = {doc: n for doc, n in positions.items() if n is not None}
         findings.append(item)
+        return item
 
     if max(len(current), len(saved)) > MAX_INPUTS:
         note(
@@ -66,20 +81,21 @@ def check(current, saved, before=None):
         return {"status": "incompatible", "findings": findings}
 
     for key in sorted(saved.keys() - current.keys()):
-        if before is not None and key in before:
-            note(
-                "error",
-                "removed",
-                key,
-                "The workflow no longer accepts this input.",
-            )
-        else:
-            note(
-                "error",
-                "unknown",
-                key,
-                "The workflow does not declare this input.",
-            )
+        removed = before is not None and key in before
+        item = note(
+            "error",
+            "removed" if removed else "unknown",
+            key,
+            "The workflow no longer accepts this input."
+            if removed
+            else "The workflow does not declare this input.",
+        )
+        candidate = _similar_field(key, current, saved)
+        if candidate:
+            item["suggestion"] = {"field": candidate}
+            line = _location(current, candidate)
+            if line:
+                item["suggestion"]["line"] = line
 
     if before is not None:
         for key in sorted(before.keys() - current.keys() - saved.keys()):

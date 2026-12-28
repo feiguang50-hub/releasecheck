@@ -65,6 +65,76 @@ class ReleaseCheckCliEdges(unittest.TestCase):
             if field is not None:
                 self.assertIn(field, [item["field"] for item in findings], report)
 
+    def batch(self, args, rc, *, data=b"", text=False):
+        cmd = [sys.executable, "-m", "releasecheck", "check", self.current, *args]
+        p = subprocess.run(
+            cmd if text else cmd + ["--json"],
+            input=data,
+            capture_output=True,
+            timeout=20,
+            check=False,
+        )
+        self.assertEqual(p.returncode, rc, (p.stdout, p.stderr))
+        self.assertEqual(p.stderr, b"")
+        self.assertNotIn(PRIVATE.encode(), p.stdout)
+        self.assertNotIn(self.folder.name.encode(), p.stdout)
+        return p.stdout.decode() if text else json.loads(p.stdout)
+
+    def test_repeated_presets_do_not_hide_a_failure(self):
+        bad = self.write("old.json", json.dumps(dict(VALID, chanel="stable")))
+        good = self.write("ready.json", json.dumps(VALID))
+        for paths in ((bad, good), (good, bad)):
+            args = ["--inputs", paths[0], "--inputs", paths[1]]
+            result = self.batch(args, 1)
+            self.assertEqual(result["status"], "incompatible")
+            self.assertEqual(result["counts"], {"compatible": 1, "incompatible": 1})
+            self.assertEqual([r["name"] for r in result["reports"]], [Path(p).name for p in paths])
+            self.assertEqual([r["index"] for r in result["reports"]], [1, 2])
+        args = ["--inputs", bad, "--inputs", good]
+        out = self.batch(args, 1, text=True)
+        self.assertIn("[1/2] old.json", out)
+        self.assertIn("[2/2] ready.json", out)
+        self.assertIn("old.json:1: error[unknown]", out)
+        single = self.batch(["--inputs", good], 0)
+        self.assertEqual(single, {"status": "compatible", "findings": []})
+
+    def test_bad_file_does_not_stop_later_checks_or_mask_input_errors(self):
+        bad = self.write("syntax.json", '{"ignore":"' + PRIVATE + '",}')
+        wrong = self.write("invalid.json", json.dumps({"title": PRIVATE}))
+        args = ["--inputs", bad, "--inputs", wrong, "--inputs", "-"]
+        result = self.batch(args, 2, data=json.dumps(VALID).encode())
+        self.assertEqual(result["status"], "invalid")
+        self.assertEqual(
+            [r["status"] for r in result["reports"]], ["invalid", "incompatible", "compatible"]
+        )
+        self.invoke(args + ["--inputs", "-"], 2)
+
+    def test_batch_baseline_and_strict(self):
+        self.write("publish.yml", workflow({"preview": {"type": "boolean", "default": False}}))
+        old = workflow({"preview": {"type": "boolean", "default": True}}).encode()
+        a = self.write("a.json", "{}")
+        b = self.write("b.json", '{"preview":true}')
+        args = ["--inputs", a, "--inputs", b, "--baseline", "-"]
+        for flags, rc in (([], 0), (["--strict"], 3)):
+            result = self.batch(args + flags, rc, data=old)
+            self.assertEqual(result["counts"], {"review": 1, "compatible": 1})
+            self.assertEqual(result["status"], "review")
+        self.invoke(args + ["--baseline", self.baseline], 2)
+
+    def test_batch_runr_reads_once_from_stdin_and_retains_line_numbers(self):
+        self.write("publish.yml", workflow({"test-run": {"type": "boolean"}}))
+        raw = b"replays:\n  - nickname: old\n    inputs: {test_run: true}\n  - nickname: new\n    inputs: {test-run: true}\n"
+        args = ["--runr", "-", "--replay", "old", "--replay", "new"]
+        result = self.batch(args, 1, data=raw)
+        old, new = result["reports"]
+        self.assertEqual(old["findings"][0]["lines"]["preset"], 3)
+        self.assertEqual(new["status"], "compatible")
+        out = self.batch(args, 1, data=raw, text=True)
+        self.assertIn('Did you mean "test-run" at publish.yml:4?', out)
+        result = self.batch(args + ["--replay", "missing"], 2, data=raw)
+        self.assertEqual(result["counts"]["invalid"], 1)
+        self.invoke(args + ["--runr", self.baseline], 2)
+
     def test_required_false_zero_and_unicode_are_present(self):
         self.invoke(self.inputs(VALID) + ["--strict"], 0, "compatible")
 
